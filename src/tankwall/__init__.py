@@ -4,7 +4,11 @@ Session 1 scope: thin-wall cylindrical membrane stress/thickness mechanics
 for metallic tank barrels. Session 2 adds a metallic Al-vs-Ti material
 trade on a consistent basis. Session 3 extends the geometry and mass
 model to a complete axisymmetric tank: cylindrical barrel + two
-hemispherical end domes. See README.md for conventions and assumptions.
+hemispherical end domes. Sessions 4-8 add an independent composite CLT
+sizing model (see the `tankwall.composite` subpackage). Session 9 combines
+the metallic and composite full-pressure-shell results into one common
+comparison — see `full_shell_comparison.py`. See README.md for
+conventions and assumptions.
 """
 
 from .geometry import CylindricalTankGeometry, HemisphericalDomeTankGeometry
@@ -35,6 +39,15 @@ from .trade_study import (
     evaluate_dome_candidate,
     evaluate_pressure_shell_candidate,
     evaluate_pressure_shell_candidates,
+)
+from .full_shell_comparison import (
+    CompositeFullShellResult,
+    ConceptComparisonResult,
+    DomeMarginalityCheck,
+    build_comparison,
+    check_dome_marginality,
+    compute_composite_full_shell,
+    compute_metallic_full_shell,
 )
 
 __all__ = [
@@ -67,4 +80,11 @@ __all__ = [
     "evaluate_dome_candidate",
     "evaluate_pressure_shell_candidate",
     "evaluate_pressure_shell_candidates",
+    "CompositeFullShellResult",
+    "ConceptComparisonResult",
+    "DomeMarginalityCheck",
+    "build_comparison",
+    "check_dome_marginality",
+    "compute_composite_full_shell",
+    "compute_metallic_full_shell",
 ]

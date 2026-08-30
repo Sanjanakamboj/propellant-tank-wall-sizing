@@ -200,6 +200,38 @@ entirely unchanged.
 
 All 279 tests from Sessions 1-7 remain unchanged and passing.
 
+## Session 9 scope
+
+This session combines the independently verified metallic (Session
+2-3) and composite (Session 5-6 barrel, Session 8 dome) full-shell
+results into ONE consistent comparison, using exactly the same tank
+geometry and pressure requirement. No prior-session numbers are
+hard-coded — every value is **recomputed through the existing,
+unchanged APIs**. It adds:
+
+- a common comparison structure (`ConceptComparisonResult`) covering
+  Al 2219-T87, Ti-6Al-4V, and the composite concept,
+- an independently-sized composite full-shell result
+  (`CompositeFullShellResult`: barrel and domes keep their own layup,
+  thickness, and governing FIs — never forced into one scalar),
+- the actual computed final ranking (not inferred from barrel-only
+  results),
+- barrel/dome mass-fraction contribution analysis for all three
+  concepts,
+- a composite-dome marginality/robustness observation (not a
+  redesign),
+- corrected Tsai-Hill/F12 wording (see "Composite dome marginality"
+  below) — Tsai-Hill does not depend on the Tsai-Wu F12 assumption; the
+  two are separate modeling uncertainties.
+
+**Still not in this session**: liners, bosses/fittings, buckling,
+fatigue, cryogenic knockdowns, progressive damage, geodesic winding
+optimization, new material systems, and final GitHub publication. All
+Session 1-8 subsystem equations, sizing searches, and verified results
+remain entirely unchanged.
+
+All 307 tests from Sessions 1-8 remain unchanged and passing.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -999,6 +1031,126 @@ substantially** from this idealized figure because of polar openings,
 continuously varying fiber angle (geodesic paths), overlap/buildup near
 the pole, bosses, and other manufacturing constraints not modeled here.
 
+## Full pressure-shell material trade (Session 9)
+
+Implemented in `src/tankwall/full_shell_comparison.py`. Combines the
+independently verified metallic full-shell results (Session 2-3) and
+composite barrel (Session 5-6) + dome (Session 8) sizing results into
+one common comparison — every number below is **recomputed through the
+existing APIs**, not hard-coded, and regression-tested against the
+documented Session 3/6/8 values.
+
+### Common comparison basis
+
+All three concepts use the **identical** tank geometry (r = 0.5 m,
+L = 1.5 m, hemispherical domes at the same radius) and pressure
+requirement (MEOP = 2.0 MPa, burst factor = 1.5 → burst pressure =
+3.0 MPa), and report mass against the **same** internal volume
+(1.7017 m³). Metallic concepts are sized with the Session 2-3
+ultimate-at-burst thin-wall convention; the composite concept is sized
+with the Session 5-8 multi-criterion (Maximum Stress AND Tsai-Hill AND
+Tsai-Wu) first-ply CLT search. **This is a consistent external
+requirement basis, not an identical certification basis** — the two
+constitutive/failure models are fundamentally different.
+
+### Comparison result
+
+| Concept | barrel (kg) | dome (kg) | total (kg) | f_barrel | f_dome | m/V (kg/m³) | Δ vs lightest (kg) |
+|---|---|---|---|---|---|---|---|
+| Al 2219-T87 | 47.797 | 15.932 | 63.730 | 0.750 | 0.250 | 37.45 | +19.780 |
+| Ti-6Al-4V | 32.962 | 10.987 | 43.949 | 0.750 | 0.250 | 25.83 | 0.000 |
+| Composite | 30.159 | 13.823 | 43.982 | 0.686 | 0.314 | 25.85 | +0.033 |
+
+Run `python examples/full_pressure_shell_material_trade.py` to
+reproduce and generate
+`reports/full_pressure_shell_comparison_report.md`.
+
+**Final ranking (actual computed masses, not inferred from the
+barrel-only result): Ti-6Al-4V is lightest at 43.949 kg.** Al 2219-T87
+is 19.780 kg (+45.0%) heavier. The composite is 0.033 kg (+0.08%)
+heavier than titanium — **a virtual tie**, well within the precision of
+this idealized model. **The composite barrel's decisive advantage over
+both metals (Session 5-6) is almost entirely erased once the domes are
+included**: the composite dome (13.823 kg) is heavier than the titanium
+dome (10.987 kg) by 2.836 kg, which nearly cancels the composite
+barrel's 2.803 kg advantage over the titanium barrel.
+
+### Contribution (mass-fraction) analysis
+
+Both metallic concepts reproduce the fixed geometric 75/25 barrel/dome
+split established in Session 3 (a consequence of `t_dome =
+0.5*t_barrel,hoop` combined with this tank's r/L geometry — independent
+of material). **The composite does NOT reproduce this split**
+(68.6% barrel / 31.4% dome) because its barrel and dome are sized
+independently against genuinely different load states (`Ny = 2*Nx`
+hoop-dominated barrel vs. `Nm = Nc` equal-biaxial dome) using different
+optimal fiber orientations, rather than inheriting one fixed thickness
+ratio from a single membrane equation the way the isotropic metals do.
+
+### Composite selected layups (independently sized, not shared)
+
+- **Barrel:** `[45₆/−45₆/90₄]s`, 32 plies, 4.000 mm, 30.159 kg —
+  FI_MS=0.851, FI_TH=0.864, FI_TW=0.766
+- **Domes:** `[0₅/90₆]s`, 22 plies, 2.750 mm, 13.823 kg —
+  FI_MS=0.955, FI_TH=0.998, FI_TW=0.822
+
+### Composite dome marginality
+
+**Corrected wording** (superseding an earlier, imprecise Session 8
+characterization): the selected dome's **Tsai-Hill FI (0.998) is the
+near-boundary criterion** — not Tsai-Wu. **Tsai-Hill does not depend on
+the Tsai-Wu F12 interaction-coefficient assumption at all** (F12 only
+appears in the Tsai-Wu formula); these are two separate modeling
+uncertainties and must not be conflated. The selected dome should be
+described as **marginal with respect to the assumed material
+strengths, load, and model inputs generally** — changes to material
+strengths, pressure, or geometry could alter feasibility. Changing F12
+would only affect the (currently non-critical, FI=0.822) Tsai-Wu
+margin, not the governing Tsai-Hill result.
+
+As a robustness observation (not a redesign — the selected optimum is
+unchanged), the next-heavier multi-criterion-feasible dome candidate in
+the same search results is an all-±45° laminate, `[45₆/−45₆]s` at
+24 plies, 15.080 kg (+1.257 kg over the selected design) — but with a
+substantially larger margin (worst-criterion FI drops from 0.998 to
+0.833). This shows the cost of moving away from the near-boundary
+design without recommending that move.
+
+### Engineering interpretation
+
+- **Lightest concept:** Ti-6Al-4V (43.949 kg), by a margin of only
+  0.033 kg (0.08%) over the composite — effectively a tie given the
+  idealized nature of this model.
+- **Does the composite barrel advantage survive the domes?** No —
+  barely. The composite barrel alone beats both metals decisively, but
+  the composite dome is heavier than the titanium dome, which erases
+  nearly all of that advantage once both regions are summed.
+- **Which region drives the composite total?** The barrel still
+  dominates (68.6%), but by a meaningfully smaller margin than the
+  metals' fixed 75%, because the composite dome is proportionally
+  heavier for this material and design space.
+- **Why does composite behave differently barrel vs. dome?** The
+  barrel's 2:1 hoop-dominant load lets a fiber-optimized layup
+  (±45°/90°-heavy, minimal 0°) exploit directional strength
+  efficiently; the dome's equal-biaxial load has no such directional
+  leverage (see "Orientation sensitivity" above), so the composite dome
+  cannot out-perform titanium's very high specific strength by the same
+  margin.
+- **How close is the composite dome to its failure boundary?** Very
+  close — Tsai-Hill FI = 0.998, essentially at the edge of feasibility
+  under the assumed inputs.
+
+This remains an **idealized pressure-shell comparison, not a complete
+propellant-tank dry-mass comparison**. It excludes metallic/composite
+joints, bosses/openings, plumbing interfaces, supports, a composite
+liner (if required), polar buildup, winding overlap, local
+reinforcement, dome-cylinder transition structure, buckling, fatigue,
+cryogenic effects, and manufacturing knockdowns. These omissions may
+affect the three concepts very differently (e.g. a composite liner or
+boss reinforcement would add mass disproportionately to the composite
+concept), so **this near-tie ranking is preliminary and could shift**
+once those factors are addressed in later sessions.
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -1158,6 +1310,7 @@ src/tankwall/
                               #   spherical_shell_mass, exact_spherical_shell_mass
     trade_study.py           # MetallicSizingResult, DomeSizingResult,
                               #   PressureShellResult, evaluate_* functions
+    full_shell_comparison.py  # Session 9: common Al/Ti/composite full-shell comparison
     composite/                # Session 4-8: composite barrel + dome CLT membrane mechanics
         lamina.py              # CompositeLamina (orthotropic ply properties)
         material_database.py   # canonical composite lamina (carbon/epoxy UD)
@@ -1180,7 +1333,9 @@ examples/composite_barrel_sizing.py  # Session 5 composite barrel sizing search 
 examples/composite_barrel_failure_sensitivity.py  # Session 6 multi-criterion search + comparison
 examples/composite_dome_sanity_case.py  # Session 7 composite dome membrane sanity case
 examples/composite_dome_sizing.py  # Session 8 composite dome sizing search + comparison
+examples/full_pressure_shell_material_trade.py  # Session 9 full Al/Ti/composite comparison
 reports/composite_barrel_sizing_report.md  # Session 6 combined report (Session 5 preserved inside)
 reports/composite_barrel_sizing_report_session5.md  # Session 5-only report (historical)
 reports/composite_dome_sizing_report.md  # Session 8 dome sizing report
+reports/full_pressure_shell_comparison_report.md  # Session 9 full-shell comparison report
 ```
