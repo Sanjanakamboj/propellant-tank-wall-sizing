@@ -27,6 +27,134 @@ composite overwrapped pressure vessel (COPV) mechanics, dome
 optimization, buckling, cryogenic knockdowns, weld/joint efficiency
 studies, fatigue/life, final portfolio plots, GitHub publication.
 
+## Session 2 scope
+
+This session adds a **metallic material trade study** on top of the
+Session 1 mechanics — comparing representative aluminum and titanium
+candidates on one consistent sizing basis:
+
+- required cylindrical wall thickness per candidate,
+- cylindrical barrel shell mass per candidate,
+- a normalized specific-structural-strength metric (rho / sigma_allow),
+- a one-dimension sensitivity study (burst factor variation).
+
+**Still not in this session**: composite laminate sizing, COPV
+mechanics, dome sizing, buckling, fatigue/life, cryogenic knockdowns,
+final portfolio publication. The geometry remains the cylindrical
+barrel only — no dome mass is included anywhere in this project yet.
+
+## Material-trade methodology (Session 2)
+
+**Sizing convention: ultimate-at-burst.** Every candidate material in
+this trade is sized against the same convention:
+
+```
+p_size      = burst_factor * MEOP     (PressureRequirement.burst_pressure)
+sigma_allow = ultimate_strength / material_design_factor
+```
+
+with the same `burst_factor` and `material_design_factor` applied to
+every candidate. This is the primary trade convention because Session 1
+already established a burst-pressure requirement. A yield-at-operating
+basis (`sigma_allow = yield_strength / design_factor`, sized against an
+operating pressure) is also supported by the same
+`evaluate_metallic_candidate` function for future sensitivity work, but
+the two conventions are never combined into one opaque allowable, and
+this session's primary results use ultimate-at-burst only.
+
+**This is a preliminary, portfolio-level sizing convention, not a
+certification rule** — it does not represent any specific program's
+actual design-factor policy.
+
+### Candidate materials
+
+Defined once, canonically, in `src/tankwall/material_database.py` (all
+scripts/tests import from there — no duplicated hard-coded values):
+
+| Material | Density (kg/m³) | Yield (MPa) | Ultimate (MPa) | Note |
+|---|---|---|---|---|
+| Al 2219-T87 | 2840 | 350 | 420 | illustrative, not a sourced allowable |
+| Ti-6Al-4V (annealed) | 4430 | 880 | 950 | illustrative, not a sourced allowable |
+
+These are representative, order-of-magnitude figures for a common
+cryogenic-tank aluminum and a common aerospace titanium alloy — **not**
+MMPDS/AGATE-traceable design allowables. They must not be used for real
+flight-hardware sizing.
+
+### Barrel mass model
+
+Thin-shell approximation, using the already-defined geometry and sized
+governing thickness:
+
+```
+m = rho * (2 * pi * r * L) * t
+```
+
+An exact annular-cylinder volume is also implemented as a
+verification/sensitivity check:
+
+```
+V_wall = pi * [(r + t)^2 - r^2] * L
+```
+
+The two masses agree closely in the thin-wall regime and diverge as
+t/r grows — consistent with the thin-wall applicability limits above.
+
+**Excluded from this mass model** (barrel-only, thin-shell scope):
+domes, welds/joints, fittings/bosses, and local reinforcements. This is
+a structural cylindrical-barrel shell mass only, not a total tank mass.
+
+### Comparison result (representative case)
+
+For r = 0.5 m, L = 1.5 m, MEOP = 2.0 MPa, burst factor = 1.5 (burst
+pressure = 3.0 MPa), ultimate-at-burst, design factor = 1.0:
+
+| Material | sigma_allow (MPa) | t_req (mm) | r/t | barrel mass (kg) |
+|---|---|---|---|---|
+| Al 2219-T87 | 420 | 3.571 | 140.0 | 47.80 |
+| Ti-6Al-4V | 950 | 1.579 | 316.7 | 32.96 |
+
+Run `python examples/metallic_material_trade.py` to reproduce this
+table along with the specific-structural-index ranking and the
+sensitivity study below.
+
+### Engineering interpretation
+
+A material with a higher allowable stress requires a thinner wall
+(t_req = p·r/sigma_allow), but a thinner wall does not automatically
+mean lower mass, because mass also scales with density:
+
+```
+m = rho * (2*pi*r*L) * t = rho * (2*pi*r*L) * (p*r/sigma_allow)
+  -> for fixed p, r, L:  m ~ rho / sigma_allow
+```
+
+So the first-order mass driver is the **specific structural index**
+`rho / sigma_allow` (equivalently, ranking by specific strength
+`sigma_allow / rho`), not sigma_allow alone. In the representative case
+above, Ti-6Al-4V has ~1.56x the density of Al 2219-T87 but ~2.26x its
+ultimate strength, giving Ti-6Al-4V a lower rho/sigma_allow
+(4.66e-6 vs. 6.76e-6 kg/(m³·Pa)) and consequently a **lighter** barrel
+(32.96 kg vs. 47.80 kg) despite being the denser metal. The actual
+computed masses — not the heuristic alone — are the basis for this
+conclusion; the heuristic only explains why the computed result comes
+out that way.
+
+### Sensitivity study
+
+One dimension varied in this session: **burst factor** (radius and
+MEOP held fixed). For the thin-wall cylindrical model, both required
+thickness and barrel mass scale linearly with the sizing pressure:
+
+```
+t_req ~ p_size          m ~ p_size   (for fixed r, L, sigma_allow)
+```
+
+Doubling the burst factor (1.5 -> 3.0) doubles the sizing pressure,
+which doubles both t_req and barrel mass exactly (verified numerically
+in `examples/metallic_material_trade.py` and analytically in
+`tests/test_sizing.py` / `tests/test_mass.py`).
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -174,12 +302,16 @@ python examples/sanity_case.py
 
 ```
 src/tankwall/
-    geometry.py       # CylindricalTankGeometry (barrel-only)
-    materials.py       # MetallicMaterial
-    pressures.py        # PressureRequirement (MEOP, proof/burst factors)
-    membrane.py         # hoop_stress, longitudinal_stress
-    sizing.py           # required_thickness, allowable_stress_from_material
-    applicability.py    # check_thin_wall (r/t criterion)
-tests/                   # analytical verification tests
-examples/sanity_case.py  # representative numerical sanity case
+    geometry.py            # CylindricalTankGeometry (barrel-only)
+    materials.py            # MetallicMaterial
+    material_database.py    # canonical candidate materials (Al 2219-T87, Ti-6Al-4V)
+    pressures.py             # PressureRequirement (MEOP, proof/burst factors)
+    membrane.py              # hoop_stress, longitudinal_stress
+    sizing.py                # required_thickness, allowable_stress_from_material
+    applicability.py         # check_thin_wall (r/t criterion)
+    mass.py                  # cylindrical_shell_mass, exact_annular_cylinder_mass
+    trade_study.py           # MetallicSizingResult, evaluate_candidates
+tests/                        # analytical verification tests
+examples/sanity_case.py       # Session 1 mechanics sanity case
+examples/metallic_material_trade.py  # Session 2 Al-vs-Ti trade study + sensitivity
 ```
