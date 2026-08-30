@@ -43,6 +43,30 @@ mechanics, dome sizing, buckling, fatigue/life, cryogenic knockdowns,
 final portfolio publication. The geometry remains the cylindrical
 barrel only — no dome mass is included anywhere in this project yet.
 
+## Session 3 scope
+
+This session extends the Session 2 barrel-only metallic model to a
+**complete idealized axisymmetric tank**: a cylindrical barrel plus two
+hemispherical end domes of the same internal radius. It adds:
+
+- hemispherical dome geometry and volume/area (derived, no duplicated
+  radius storage),
+- thin-wall spherical membrane stress and its thickness inversion,
+- hemispherical-dome thin-shell mass (plus an exact spherical-shell
+  volume check),
+- a structured complete-pressure-shell result that decomposes total
+  mass into barrel and dome contributions,
+- an updated Al-vs-Ti comparison on the complete pressure-shell basis.
+
+The Session 2 barrel-only result is **preserved, not replaced** — see
+`evaluate_metallic_candidate` / `examples/metallic_material_trade.py`,
+still used unchanged as the `barrel` component of every Session 3
+pressure-shell result.
+
+**Still not in this session**: ellipsoidal/torispherical domes, COPV
+mechanics, laminate theory, filament winding, buckling, fatigue,
+cryogenic knockdowns, fittings/boss mass, final portfolio publication.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -154,6 +178,118 @@ Doubling the burst factor (1.5 -> 3.0) doubles the sizing pressure,
 which doubles both t_req and barrel mass exactly (verified numerically
 in `examples/metallic_material_trade.py` and analytically in
 `tests/test_sizing.py` / `tests/test_mass.py`).
+
+## Hemispherical-dome / complete pressure-shell methodology (Session 3)
+
+### Tank geometry
+
+`HemisphericalDomeTankGeometry` composes the existing
+`CylindricalTankGeometry` (barrel radius/length as the single source of
+truth) with two hemispherical end domes of the **same internal
+radius**. This is an **idealized** tank shape — hemispherical ends
+only, not ellipsoidal or torispherical — with derived volumes and inner
+surface areas:
+
+```
+V_c    = pi * r^2 * L                    (cylindrical barrel volume)
+V_d    = (4/3) * pi * r^3                (two hemispheres = one sphere)
+V_tank = V_c + V_d
+A_c    = 2 * pi * r * L                  (barrel inner surface area)
+A_d    = 4 * pi * r^2                    (two hemispheres = one sphere)
+```
+
+### Spherical membrane stress and dome sizing
+
+Thin-walled spherical shell membrane stress (equal biaxial, unlike the
+cylinder's distinct hoop/longitudinal stresses):
+
+```
+sigma_s = p * r / (2 * t)
+```
+
+Inverted for required dome thickness:
+
+```
+t_dome = p * r / (2 * sigma_allow)
+```
+
+using **exactly the same** sizing pressure and allowable stress as the
+barrel (`allowable_stress_from_material`, same basis and design
+factor) — no separate dome safety factor is introduced. Because
+`t_dome` has the same form as the cylinder's longitudinal-thickness
+relation, and the cylinder's hoop thickness is twice its longitudinal
+thickness, the model predicts (and `evaluate_dome_candidate` /
+`required_spherical_thickness` verify numerically, without hard-coding
+it) that:
+
+```
+t_dome = 0.5 * t_barrel,hoop
+```
+
+### Dome mass
+
+Thin-shell mass of two hemispherical domes (= one full sphere):
+
+```
+m_dome = rho * (4 * pi * r^2) * t_dome
+```
+
+with an exact spherical-shell volume (`(4/3)*pi*[(r+t)^3 - r^3]`) used
+only as a thin-vs-exact verification check, exactly parallel to the
+barrel's annular-cylinder check.
+
+### Complete pressure-shell result
+
+`evaluate_pressure_shell_candidate` returns a `PressureShellResult`
+that embeds the **unchanged Session 2 barrel result** (`.barrel`) plus
+a new `DomeSizingResult` (`.dome`), and reports:
+
+```
+total_shell_mass      = barrel_mass + dome_mass
+shell_mass_per_volume = total_shell_mass / internal_volume   [kg/m^3]
+```
+
+This is called an **ideal pressure-shell mass**, not a dry mass — it
+still excludes bosses, openings, joints/welds, local reinforcement,
+supports, plumbing, and insulation.
+
+### Updated Al-vs-Ti comparison (representative case, same inputs as Session 2)
+
+For r = 0.5 m, L = 1.5 m, MEOP = 2.0 MPa, burst factor = 1.5 (burst
+pressure = 3.0 MPa), ultimate-at-burst, design factor = 1.0:
+
+| Material | t_barrel (mm) | t_dome (mm) | m_barrel (kg) | m_dome (kg) | m_total (kg) | m/V (kg/m³) |
+|---|---|---|---|---|---|---|
+| Al 2219-T87 | 3.571 | 1.786 | 47.80 | 15.93 | 63.73 | 37.45 |
+| Ti-6Al-4V | 1.579 | 0.789 | 32.96 | 10.99 | 43.95 | 25.83 |
+
+Ti-6Al-4V remains the lighter complete pressure shell, consistent with
+the Session 2 barrel-only ranking, since both the barrel and dome mass
+scale with the same rho/sigma_allow index for a given material. For
+this L/r = 3 geometry, the two hemispherical domes contribute exactly
+25% of total shell mass for **both** materials — the dome mass fraction
+here depends only on barrel geometry (r/L), not on material, because
+`m_dome / m_barrel = r / L` once the common t_dome = 0.5·t_barrel,hoop
+relation is substituted in.
+
+Run `python examples/full_shell_material_trade.py` to reproduce this
+table.
+
+### Engineering interpretation
+
+A spherical shell carries internal pressure through **equal biaxial**
+membrane stress (`sigma_s` in both in-surface directions), so it needs
+only half the thickness of the equivalent cylindrical hoop direction,
+which alone carries the full `p*r/t` stress (the cylinder's
+longitudinal direction shares the load with the hoop direction, but the
+hoop direction governs). This is why, for the same pressure, radius,
+and allowable stress, the domes can be thinner than the barrel wall by
+exactly a factor of two.
+
+This remains an **idealized membrane-shell comparison**: it excludes
+bosses, openings, joints/welds, local reinforcement, supports,
+plumbing, and insulation, and it assumes a hemispherical (not
+ellipsoidal/torispherical) dome shape.
 
 ## Engineering conventions
 
@@ -302,16 +438,20 @@ python examples/sanity_case.py
 
 ```
 src/tankwall/
-    geometry.py            # CylindricalTankGeometry (barrel-only)
+    geometry.py            # CylindricalTankGeometry, HemisphericalDomeTankGeometry
     materials.py            # MetallicMaterial
     material_database.py    # canonical candidate materials (Al 2219-T87, Ti-6Al-4V)
     pressures.py             # PressureRequirement (MEOP, proof/burst factors)
-    membrane.py              # hoop_stress, longitudinal_stress
-    sizing.py                # required_thickness, allowable_stress_from_material
+    membrane.py              # hoop_stress, longitudinal_stress, spherical_stress
+    sizing.py                # required_thickness, required_spherical_thickness,
+                              #   allowable_stress_from_material
     applicability.py         # check_thin_wall (r/t criterion)
-    mass.py                  # cylindrical_shell_mass, exact_annular_cylinder_mass
-    trade_study.py           # MetallicSizingResult, evaluate_candidates
+    mass.py                  # cylindrical_shell_mass, exact_annular_cylinder_mass,
+                              #   spherical_shell_mass, exact_spherical_shell_mass
+    trade_study.py           # MetallicSizingResult, DomeSizingResult,
+                              #   PressureShellResult, evaluate_* functions
 tests/                        # analytical verification tests
 examples/sanity_case.py       # Session 1 mechanics sanity case
-examples/metallic_material_trade.py  # Session 2 Al-vs-Ti trade study + sensitivity
+examples/metallic_material_trade.py  # Session 2 Al-vs-Ti barrel-only trade + sensitivity
+examples/full_shell_material_trade.py  # Session 3 Al-vs-Ti complete pressure-shell trade
 ```

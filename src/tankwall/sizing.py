@@ -83,6 +83,32 @@ def required_thickness(pressure: float, radius: float, allowable_stress: float) 
     )
 
 
+def required_spherical_thickness(pressure: float, radius: float, allowable_stress: float) -> float:
+    """Required spherical-shell (hemispherical dome) thickness, inverting
+    sigma_s = p*r/(2t):
+
+        t_s = p*r / (2*sigma_allow)
+
+    Uses exactly the same pressure and allowable-stress arguments as
+    `required_thickness` — no separate dome safety factor is introduced.
+    Algebraically this always equals half of the cylindrical hoop
+    thickness computed from the same (pressure, radius, allowable_stress)
+    — see `required_thickness` — but that relationship is not hard-coded
+    here; it emerges from the two independent formulas.
+    """
+    for value, name in (
+        (pressure, "pressure"),
+        (radius, "radius"),
+        (allowable_stress, "allowable_stress"),
+    ):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be finite, got {value!r}")
+        if value <= 0.0:
+            raise ValueError(f"{name} must be positive, got {value!r}")
+
+    return pressure * radius / (2.0 * allowable_stress)
+
+
 def allowable_stress_from_material(
     material: MetallicMaterial,
     basis: str,
