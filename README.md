@@ -175,6 +175,31 @@ equations and search space are entirely unchanged.
 
 All 259 tests from Sessions 1-6 remain unchanged and passing.
 
+## Session 8 scope
+
+This session sizes the composite hemispherical domes using the
+Session 7 local membrane model (unchanged), under all three verified
+failure criteria (Maximum Stress, Tsai-Hill, Tsai-Wu). It adds:
+
+- a bounded dome laminate design space, reusing (not duplicating) the
+  barrel's composition-based candidate generator with a dome-specific,
+  empirically justified ply-count range,
+- an idealized composite dome shell mass model (`md = rho*4*pi*r^2*t`),
+- a multi-criterion dome sizing search and deterministic selection,
+- an explicit numerical investigation of orientation sensitivity under
+  equal-biaxial dome loading (a genuinely elegant finding — see below),
+- a dome-only comparison against the Session 3 metallic dome results,
+- an updated sizing report.
+
+**Still not in this session**: liner/COPV load sharing, geodesic
+winding optimization, polar reinforcement, buckling, fatigue,
+cryogenic effects, progressive damage, and — critically — **barrel and
+dome masses are not combined into a full-pressure-shell comparison**.
+The Session 7 dome resultant equations and CLT implementation are
+entirely unchanged.
+
+All 279 tests from Sessions 1-7 remain unchanged and passing.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -847,6 +872,133 @@ a real composite pressure vessel dome; this model is a preliminary
 structural comparison layer only, not a certification-grade or even a
 sizing-grade dome model.
 
+## Composite dome sizing (Session 8)
+
+Implemented in `src/tankwall/composite/dome_sizing.py`. Reuses the
+Session 5 barrel candidate generator (`generate_barrel_candidates`)
+and `build_laminate` directly — the enumeration logic (allowed angles,
+symmetry, balance, ply-count bounds) is not barrel-specific; only the
+applied load (via `dome_analysis.py`, unchanged from Session 7)
+differs.
+
+### Design space and range justification
+
+Same angle set (0°, +45°, −45°, 90°), symmetric, balanced ±45°,
+allowed angles only. **Ply-count range: [8, 24]** (even values) — not
+assumed equal to the barrel's [8, 40]. An initial, deliberately
+narrower attempt at **[8, 20]** plies was tried first and found **zero**
+multi-criterion-feasible candidates (0 of 148); the range was then
+revised to **[8, 24]**, which contains the first feasible candidates
+(15 of 239) and — confirmed empirically up to 40 plies — the exact
+same minimum-mass winner as much wider ranges, so [8, 24] already
+contains the true minimum and is kept small and transparent.
+
+### Permutation equivalence (verified for the dome, not assumed from the barrel)
+
+`A_ij = sum_k Qbar_ij^(k) * t_k` is order-independent for a fixed
+composition regardless of which resultants it is later solved against
+— but this is verified explicitly **under the dome load** in
+`tests/test_composite_dome_sizing.py::test_permutation_equivalence_holds_under_dome_load`,
+not assumed by analogy to the Session 5 barrel test.
+
+### Idealized dome mass model
+
+```
+A_d = 4*pi*r^2                    (two hemispheres = one sphere)
+m_dome = rho * A_d * t_laminate    (single-material laminate)
+```
+
+Named an **idealized composite dome shell mass** — not a complete COPV
+dome mass — because it excludes liner, bosses, polar buildup, winding
+overlap, and junction reinforcement.
+
+### Selection
+
+Minimum mass among candidates passing **all three criteria**
+(`FI_MS < 1` AND `FI_TH < 1` AND `FI_TW < 1`). Deterministic tie-break
+(only on an exact mass tie): (1) lowest `max(FI_MS, FI_TH, FI_TW)`,
+(2) lowest Tsai-Wu FI, (3) lexicographic composition ordering.
+
+### Selected idealized composite dome (representative case)
+
+For r = 0.5 m, burst pressure = 3.0 MPa (Nm = Nc = 750,000 N/m), 239
+candidates searched, 27 Maximum-Stress-only feasible, **15
+multi-criterion feasible**:
+
+- **Selected:** `[0₅/90₆]s` — 10×(0°), 0×(±45°), 12×(90°) — **22 plies,
+  2.750 mm**
+- **Idealized dome mass (both domes): 13.823 kg**
+- **Maximum Stress FI = 0.9552**, **Tsai-Hill FI = 0.9981**, **Tsai-Wu
+  FI = 0.8216** — governing ply 5 (90°), transverse-tension in all
+  three criteria.
+
+Run `python examples/composite_dome_sizing.py` to reproduce and
+generate `reports/composite_dome_sizing_report.md`.
+
+### Dome-only comparison vs Session 3 metallic results (idealized)
+
+| Candidate | dome thickness (mm) | dome mass (kg) |
+|---|---|---|
+| Composite (Session 8) | 2.750 | 13.823 |
+| Al 2219-T87 (Session 3) | 1.786 | 15.932 |
+| Ti-6Al-4V (Session 3) | 0.789 | 10.987 |
+
+The composite dome is **2.11 kg lighter than the Al 2219-T87 domes**
+but **2.84 kg heavier than the Ti-6Al-4V domes** — unlike the barrel
+(Session 5-6), where composite beat both metals. **This is a dome-only
+idealized comparison; barrel and dome masses are not summed here.**
+
+### Orientation sensitivity of the dome design
+
+Because `Nm = Nc` (equal biaxial loading, zero shear), the standard CLT
+invariant decomposition gives `Qbar11(theta) + Qbar12(theta) = (U1+U4)
++ U2*cos(2*theta)` — the quartic (`cos4theta`) term cancels exactly.
+Consequently `eps_m = eps_c = N / (A11 + A12)` depends only on the
+thickness-weighted average of `cos(2*theta)`, which is **zero** for
+any of: an all-±45° laminate, an EQUAL-thickness 0°/90° laminate, or a
+quasi-isotropic mix of both. This produces a striking, verified result:
+
+> **`[0/90]`-balanced, all-±45°, and quasi-isotropic laminates of equal
+> thickness are mechanically IDENTICAL under this load** — same strain,
+> same per-ply material stress (every ply sees an angle-independent
+> `(eps, eps, 0)` state), same scalar failure index for all three
+> criteria — confirmed numerically in
+> `tests/test_composite_dome_orientation_sensitivity.py`.
+
+**This does not mean "orientation never matters."** An **unequal**
+0°-vs-90° mix breaks the `A11 = A22` condition, makes per-ply stress
+angle-dependent, and changes the failure index — for better *or*
+worse depending on the direction of the imbalance (verified: shifting
+from an equal 5/5 split toward 5-zero/6-ninety improves feasibility,
+while shifting further to 4-zero/7-ninety at the same total ply count
+makes it worse). This is exactly why the Session 8 winner
+(`half_n0=5, half_n90=6`) is a **deliberately, slightly asymmetric**
+0°/90° composition with **zero ±45° content** — not the "obvious"
+symmetric or quasi-isotropic answer. The accurate statement is: *the
+applied load has no preferred in-plane direction, but a laminate can
+still exploit a small directional asymmetry to reduce its governing
+(transverse-tension) stress relative to the symmetric baseline.*
+
+### Engineering interpretation
+
+Barrel loading (`Ny = p*r`, `Nx = p*r/2`, 2:1 hoop dominance) rewards
+hoop-aligned (90°) content specifically because one direction carries
+twice the other. Dome loading (`N1 = N2 = p*r/2`, equal biaxial) has no
+such asymmetry, so — as shown above — broad families of orientation are
+mechanically equivalent, and it takes a small, deliberate 0°/90°
+imbalance (not ±45° content) to out-perform the symmetric baseline for
+this material. Both Maximum Stress and Tsai-Hill are nearly coincident
+at the selected design (0.955 vs 0.998) while Tsai-Wu has more margin
+(0.822) — the interaction criteria do **not** add meaningful thickness
+beyond Maximum Stress here, unlike the barrel case (Session 6), where
+Tsai-Hill/Tsai-Wu forced a real design change. The composite dome
+beats the aluminum dome but not the titanium dome on this idealized
+basis — a materially different conclusion from the barrel, where
+composite beat both metals. **Real wound dome mass may differ
+substantially** from this idealized figure because of polar openings,
+continuously varying fiber angle (geodesic paths), overlap/buildup near
+the pole, bosses, and other manufacturing constraints not modeled here.
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -1006,7 +1158,7 @@ src/tankwall/
                               #   spherical_shell_mass, exact_spherical_shell_mass
     trade_study.py           # MetallicSizingResult, DomeSizingResult,
                               #   PressureShellResult, evaluate_* functions
-    composite/                # Session 4-7: composite barrel + dome CLT membrane mechanics
+    composite/                # Session 4-8: composite barrel + dome CLT membrane mechanics
         lamina.py              # CompositeLamina (orthotropic ply properties)
         material_database.py   # canonical composite lamina (carbon/epoxy UD)
         resultants.py           # axial/hoop barrel membrane resultants Nx, Ny
@@ -1015,9 +1167,10 @@ src/tankwall/
         laminate.py               # Ply, Laminate, extensional_matrix A, solve_membrane_strain
         ply_stress.py             # transform_strain_to_material, recover_ply_stresses
         failure.py                 # Maximum Stress, Tsai-Hill, Tsai-Wu criteria
-        mass.py                     # composite_barrel_mass (single-material laminate)
+        mass.py                     # composite_barrel_mass, idealized_dome_shell_mass
         barrel_sizing.py             # Session 5-6: bounded design-space search + selection
         dome_analysis.py              # Session 7: local dome laminate membrane analysis
+        dome_sizing.py                 # Session 8: bounded dome design-space search + selection
 tests/                        # analytical verification tests
 examples/sanity_case.py       # Session 1 mechanics sanity case
 examples/metallic_material_trade.py  # Session 2 Al-vs-Ti barrel-only trade + sensitivity
@@ -1026,6 +1179,8 @@ examples/composite_barrel_sanity_case.py  # Session 4 composite barrel CLT sanit
 examples/composite_barrel_sizing.py  # Session 5 composite barrel sizing search (historical)
 examples/composite_barrel_failure_sensitivity.py  # Session 6 multi-criterion search + comparison
 examples/composite_dome_sanity_case.py  # Session 7 composite dome membrane sanity case
+examples/composite_dome_sizing.py  # Session 8 composite dome sizing search + comparison
 reports/composite_barrel_sizing_report.md  # Session 6 combined report (Session 5 preserved inside)
 reports/composite_barrel_sizing_report_session5.md  # Session 5-only report (historical)
+reports/composite_dome_sizing_report.md  # Session 8 dome sizing report
 ```
