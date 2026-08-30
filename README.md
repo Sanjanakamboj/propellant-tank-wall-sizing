@@ -67,6 +67,33 @@ pressure-shell result.
 mechanics, laminate theory, filament winding, buckling, fatigue,
 cryogenic knockdowns, fittings/boss mass, final portfolio publication.
 
+## Session 4 scope
+
+This session introduces the **composite cylindrical barrel membrane
+mechanics foundation**, in a new `tankwall.composite` subpackage kept
+structurally separate from the metallic model (Sessions 1-3). It
+implements Classical Lamination Theory (CLT), membrane-only:
+
+- pressure-induced cylindrical membrane resultants (Nx, Ny) — a
+  thickness-independent quantity distinct from metallic membrane
+  stress,
+- an orthotropic composite lamina representation,
+- the reduced stiffness matrix Q and its transformation Qbar,
+- a laminate stacking sequence and its extensional matrix A,
+- the membrane strain solution `N = A @ eps0` (via `numpy.linalg.solve`),
+- ply stress recovery in material axes,
+- a Maximum Stress first-ply failure criterion,
+- a representative composite barrel sanity case (reusing the Session
+  1-3 tank geometry and burst pressure).
+
+**Still not in this session**: composite dome/COPV mechanics, laminate
+optimization or minimum-mass search, buckling, damage tolerance,
+fatigue, cryogenic knockdowns, and — critically — **no Al-vs-Ti-vs-
+composite mass comparison is made yet**. This session only verifies the
+composite pressure mechanics in isolation.
+
+All 121 metallic tests from Sessions 1-3 remain unchanged and passing.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -291,6 +318,121 @@ bosses, openings, joints/welds, local reinforcement, supports,
 plumbing, and insulation, and it assumes a hemispherical (not
 ellipsoidal/torispherical) dome shape.
 
+## Composite barrel membrane mechanics (Session 4)
+
+Implemented in `src/tankwall/composite/`, kept structurally separate
+from the metallic model — the two share only high-level concepts (tank
+geometry, pressure requirement), never structural equations.
+**Architectural note:** this CLT implementation is a clean-room
+implementation written entirely within STM-03; it does not import or
+path-reference any other local/sibling project, so this repository
+remains independently reproducible.
+
+### Composite coordinate convention
+
+```
+global x  = tank axial (longitudinal) direction
+global y  = tank circumferential (hoop) direction
+material 1 = ply fiber direction
+material 2 = in-plane transverse direction
+```
+
+Ply angle `theta` is measured from global **+x toward +y** (standard
+counter-clockwise-positive rotation from the axial axis to the fiber
+axis). Vector ordering used throughout, with **engineering shear
+strain** (`gamma = 2 * tensor shear strain`):
+
+```
+strain:  [eps_x, eps_y, gamma_xy]^T   (global)   /  [eps1, eps2, gamma12]^T (material)
+stress:  [sigma_x, sigma_y, tau_xy]^T (global)   /  [sigma1, sigma2, tau12]^T (material)
+resultant: [Nx, Ny, Nxy]^T, units N/m
+```
+
+### Pressure-induced membrane resultants
+
+Thickness-independent force-per-unit-length quantities — the correct
+inputs to CLT (as opposed to the metallic membrane *stresses*, which
+already divide by thickness):
+
+```
+Nx  = p * r / 2      (axial)
+Ny  = p * r          (hoop)
+Nxy = 0               (axisymmetric pressure-only baseline)
+```
+
+`Ny = 2 * Nx` always, for the same underlying physics as the metallic
+hoop/longitudinal stress ratio — computed here as a separate,
+thickness-independent quantity in `composite/resultants.py`.
+
+### CLT membrane formulation
+
+Orthotropic reduced stiffness (material axes), with
+`nu21 = nu12 * E2 / E1`:
+
+```
+Q11 = E1 / (1 - nu12*nu21)     Q22 = E2 / (1 - nu12*nu21)
+Q12 = nu12*E2 / (1 - nu12*nu21)     Q66 = G12
+```
+
+transformed to global axes for ply angle `theta` (`Qbar`, verified at
+0°/90°/±45° — see `tests/test_composite_stiffness.py`), then summed
+over the stacking sequence into the laminate **extensional matrix**
+(membrane-only; no B/D bending matrices are implemented, since the
+barrel analysis has no curvature):
+
+```
+A_ij = sum_k Qbar_ij^(k) * t_k
+N = A @ eps0                    (solved via numpy.linalg.solve)
+```
+
+Ply stresses are recovered by transforming the shared membrane strain
+`eps0` into each ply's material axes, then applying that ply's own
+(untransformed) Q:
+
+```
+[eps1, eps2, gamma12] = T(theta) @ [eps_x, eps_y, gamma_xy]
+[sigma1, sigma2, tau12] = Q @ [eps1, eps2, gamma12]
+```
+
+Because this session is membrane-only, `eps0` is constant through the
+laminate thickness — every ply shares it. This stops being true once
+bending or curved-shell (dome) effects are introduced later.
+
+### Maximum Stress failure criterion
+
+Only Maximum Stress is implemented this session (no Tsai-Wu/Tsai-Hill),
+to keep the mechanics foundation transparent:
+
+```
+r1  = sigma1/Xt  (sigma1 >= 0)   or  |sigma1|/Xc  (sigma1 < 0)
+r2  = sigma2/Yt  (sigma2 >= 0)   or  |sigma2|/Yc  (sigma2 < 0)
+r12 = |tau12| / S
+FI_max = max(r1, r2, r12)          failure predicted at FI >= 1
+```
+
+### Composite barrel sanity case
+
+Reuses the exact Session 1-3 tank inputs: r = 0.5 m, MEOP = 2.0 MPa,
+burst factor = 1.5 → burst pressure = 3.0 MPa, giving
+`Nx = 750,000 N/m`, `Ny = 1,500,000 N/m`. One illustrative carbon/epoxy
+UD lamina (`composite/material_database.py`) in a symmetric, balanced,
+quasi-isotropic-type `[0/45/-45/90]_s` stack (8 plies, 1.0 mm total):
+
+Run `python examples/composite_barrel_sanity_case.py` to reproduce:
+membrane strain of order 0.5-2.3%, with the governing first-ply-failure
+mode being **transverse tension in the 0° plies** (matrix-dominated
+failure, FI ≈ 5 — i.e. this illustrative 8-ply stack is far too thin
+to survive this pressure/radius). **This is not a sized laminate** —
+the ply count was not tuned to pass; the point of this session is to
+exercise and verify the mechanics chain, not to produce a passing
+design. Composite laminate sizing/optimization and any
+Al-vs-Ti-vs-composite mass comparison are explicitly deferred to a
+later session.
+
+**Limitation:** this is cylindrical composite barrel membrane mechanics
+only — no composite domes, no COPV liner interaction, no bending, no
+buckling, no fatigue, no environmental knockdowns.
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -450,8 +592,17 @@ src/tankwall/
                               #   spherical_shell_mass, exact_spherical_shell_mass
     trade_study.py           # MetallicSizingResult, DomeSizingResult,
                               #   PressureShellResult, evaluate_* functions
+    composite/                # Session 4: composite barrel CLT membrane mechanics
+        lamina.py              # CompositeLamina (orthotropic ply properties)
+        material_database.py   # canonical composite lamina (carbon/epoxy UD)
+        resultants.py           # axial/hoop membrane resultants Nx, Ny
+        stiffness.py            # reduced_stiffness_matrix Q, transformed_stiffness_matrix Qbar
+        laminate.py              # Ply, Laminate, extensional_matrix A, solve_membrane_strain
+        ply_stress.py            # transform_strain_to_material, recover_ply_stresses
+        failure.py                # Maximum Stress failure criterion
 tests/                        # analytical verification tests
 examples/sanity_case.py       # Session 1 mechanics sanity case
 examples/metallic_material_trade.py  # Session 2 Al-vs-Ti barrel-only trade + sensitivity
 examples/full_shell_material_trade.py  # Session 3 Al-vs-Ti complete pressure-shell trade
+examples/composite_barrel_sanity_case.py  # Session 4 composite barrel CLT sanity case
 ```
