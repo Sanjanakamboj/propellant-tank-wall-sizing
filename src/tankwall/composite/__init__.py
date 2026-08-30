@@ -1,4 +1,4 @@
-"""Composite cylindrical barrel membrane mechanics — Session 4.
+"""Composite cylindrical barrel membrane mechanics — Session 4 & 5.
 
 This subpackage is a self-contained Classical Lamination Theory (CLT)
 membrane implementation for a composite cylindrical tank barrel under
@@ -9,8 +9,8 @@ only high-level concepts (tank geometry, pressure requirement), never
 structural equations.
 
 SCOPE: membrane-only. No laminate bending (B/D matrices), no composite
-dome/COPV mechanics, no laminate optimization, no buckling, no fatigue,
-no cryogenic knockdowns. Those are deferred to later sessions.
+dome/COPV mechanics, no buckling, no fatigue, no cryogenic knockdowns.
+Those are deferred to later sessions.
 
 ARCHITECTURAL NOTE: this implementation is written and verified
 entirely within STM-03 (this repository). It does not import, path-
@@ -18,13 +18,16 @@ reference, or depend on any other local/sibling project (e.g. a prior
 STM-02 CLT implementation) — it is a clean-room implementation so this
 repository remains independently reproducible.
 
-Physical chain implemented here:
+Physical chain implemented here (Session 4):
 
     internal pressure
         -> cylindrical membrane resultants (Nx, Ny)      [resultants.py]
         -> laminate mid-plane membrane strains (eps0)     [laminate.py]
         -> ply stresses in material axes                  [ply_stress.py]
         -> first-ply failure index (Maximum Stress)        [failure.py]
+
+Session 5 adds a bounded laminate sizing search on top of that
+mechanics chain — see `barrel_sizing.py`.
 
 See the module docstrings for coordinate/angle conventions (also
 documented in README.md "Composite coordinate convention").
@@ -37,6 +40,18 @@ from .stiffness import reduced_stiffness_matrix, transformed_stiffness_matrix
 from .laminate import Ply, Laminate, extensional_matrix, solve_membrane_strain
 from .ply_stress import PlyStressResult, transform_strain_to_material, recover_ply_stresses
 from .failure import FailureResult, max_stress_failure_index, max_stress_laminate_failure
+from .mass import composite_barrel_mass
+from .barrel_sizing import (
+    ALLOWED_ANGLES_DEG,
+    MIN_TOTAL_PLIES,
+    MAX_TOTAL_PLIES,
+    LaminateComposition,
+    BarrelSizingResult,
+    build_laminate,
+    generate_barrel_candidates,
+    evaluate_barrel_candidate,
+    select_minimum_mass_feasible,
+)
 
 __all__ = [
     "CompositeLamina",
@@ -55,4 +70,14 @@ __all__ = [
     "FailureResult",
     "max_stress_failure_index",
     "max_stress_laminate_failure",
+    "composite_barrel_mass",
+    "ALLOWED_ANGLES_DEG",
+    "MIN_TOTAL_PLIES",
+    "MAX_TOTAL_PLIES",
+    "LaminateComposition",
+    "BarrelSizingResult",
+    "build_laminate",
+    "generate_barrel_candidates",
+    "evaluate_barrel_candidate",
+    "select_minimum_mass_feasible",
 ]

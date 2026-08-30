@@ -94,6 +94,31 @@ composite pressure mechanics in isolation.
 
 All 121 metallic tests from Sessions 1-3 remain unchanged and passing.
 
+## Session 5 scope
+
+This session uses the verified Session 4 CLT mechanics (unchanged) to
+**size** the composite cylindrical barrel: a bounded, controlled
+laminate search over ply composition, evaluated against the same
+burst-pressure resultants, selecting the minimum-mass laminate that
+satisfies Maximum Stress (FI < 1). It adds:
+
+- a bounded, documented laminate design-space generator (symmetric,
+  balanced ±45°, allowed angles only, 8-40 total plies),
+- feasibility evaluation (FI recorded for every candidate, including
+  infeasible ones),
+- deterministic minimum-mass selection with an explicit tie-break rule,
+- composite barrel mass,
+- a barrel-only comparison against the Session 2 Al/Ti barrel results,
+- a Markdown sizing report.
+
+**Still not in this session**: composite dome sizing, COPV liner
+mechanics, buckling, fatigue, cryogenic knockdowns, progressive
+failure, and — critically — **no full-tank Al-vs-Ti-vs-composite
+comparison**, since composite dome mass is not modeled yet. This
+session's comparison is explicitly barrel-only.
+
+All 209 tests from Sessions 1-4 remain unchanged and passing.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -433,6 +458,113 @@ later session.
 only — no composite domes, no COPV liner interaction, no bending, no
 buckling, no fatigue, no environmental knockdowns.
 
+## Composite barrel laminate sizing (Session 5)
+
+Uses the Session 4 CLT mechanics **unchanged** to search for a
+minimum-mass laminate. Implemented in
+`src/tankwall/composite/barrel_sizing.py`.
+
+### Design space
+
+- **Allowed angles:** 0°, +45°, −45°, 90° only (the same set exercised
+  in Session 4).
+- **Symmetric:** every laminate is built as a half-stack mirrored about
+  its own end.
+- **Balanced ±45°:** the half-stack always contains an equal count of
+  +45° and −45° plies, so the mirrored full laminate does too — enforced
+  by construction, not filtered after the fact.
+- **Bounded ply count:** total ply count in **[8, 40]** (even values
+  only). The lower bound matches the Session 4 sanity-case thickness
+  (1.0 mm); the upper bound (5.0 mm at the illustrative 0.125 mm ply
+  thickness) was large enough for feasible designs to emerge for this
+  pressure/radius while keeping the search small and transparent — 933
+  candidates for this material, each a trivial 3×3 linear solve.
+
+A composition is fully described by its half-stack ply counts
+`(half_n0, half_n45, half_n90)` (half_n45 doubles as the −45° count).
+Candidates are generated **by composition**, not by ply order, because
+for this pure membrane problem the extensional matrix A is a
+thickness-weighted sum over plies and is therefore **order-independent
+for a fixed composition** — this is not assumed silently; it is
+verified explicitly in `tests/test_composite_barrel_sizing.py` by
+building two differently-ordered laminates with the same composition
+and confirming identical A, membrane strain, and governing FI.
+
+### Feasibility and selection
+
+Every candidate is built, solved, and assessed against Maximum Stress;
+the governing ply/mode/FI is recorded **even for infeasible
+candidates** (no early discarding). A candidate is feasible only if
+`FI_max < 1`. Among feasible candidates, the **minimum barrel mass**
+is selected, with a deterministic tie-break (applied only on an exact
+mass tie): (1) lowest FI, (2) then highest hoop stiffness A22, (3) then
+lexicographic composition ordering — so iteration order never decides
+the winner.
+
+### Composite barrel mass
+
+```
+t_laminate = sum_k t_k
+m_barrel   = rho * (2*pi*r*L) * t_laminate
+```
+
+Single-material laminates only — a laminate with more than one
+distinct ply density is explicitly rejected (`ValueError`), not
+silently averaged.
+
+### Selected result (representative case, same inputs as Sessions 1-4)
+
+For r = 0.5 m, L = 1.5 m, burst pressure = 3.0 MPa, the illustrative
+carbon/epoxy UD material, searching 933 candidates in [8, 40] plies:
+
+- **152 candidates feasible** (FI < 1)
+- **Selected:** `[45₆/−45₆/90₂]s` — 12×(+45°), 12×(−45°), 4×(90°), 0×(0°)
+  — **28 plies, 3.500 mm** total thickness
+- **Barrel mass: 26.39 kg**
+- **Governing:** ply 0 (+45°), transverse-tension, **FI = 0.951**
+
+Run `python examples/composite_barrel_sizing.py` to reproduce this and
+generate `reports/composite_barrel_sizing_report.md`.
+
+### Barrel-only comparison vs Session 2 metallic results
+
+| Candidate | thickness (mm) | mass (kg) |
+|---|---|---|
+| Composite (this session) | 3.500 | 26.39 |
+| Al 2219-T87 (Session 2) | 3.571 | 47.80 |
+| Ti-6Al-4V (Session 2) | 1.579 | 32.96 |
+
+The selected composite barrel is **21.41 kg lighter than Al 2219-T87**
+and **6.57 kg lighter than Ti-6Al-4V**, on a barrel-only basis.
+
+**This is not yet a full-tank result** — composite dome mass is not
+modeled in this session, so no Al-vs-Ti-vs-composite *tank* mass
+conclusion is valid until a composite dome model exists.
+
+### Engineering interpretation
+
+Under the stated coordinate convention, `Ny = 2*Nx`, so the hoop
+direction carries twice the membrane resultant of the axial direction
+— naively favoring 90° (hoop-aligned fiber) content. However, the
+actual selected composition has **zero 0° plies and no 90° plies
+dominating** — instead it is dominated by balanced ±45° content with a
+modest 90° fraction. This is because a 90°-heavy laminate would leave
+the axial (x) direction stiff only in the matrix-dominated transverse
+(2) direction of those plies, which has low strength (`Yt`) and governs
+almost immediately; ±45° plies contribute substantial stiffness in
+**both** global directions simultaneously (their transformed Qbar11
+and Qbar22 are equal) while also carrying shear, which reduces the
+peak transverse stress that would otherwise concentrate in any single
+fiber family. The 90° content still helps carry hoop load and improves
+the balance further. The governing failure mode is transverse-tension
+matrix cracking, not fiber failure — consistent with matrix-dominated
+failure typically governing composite pressure vessels before fiber
+strength is reached.
+
+**This is not a claim of a real, certified filament-wound
+architecture** — it is the numerically selected composition for this
+illustrative material and idealized membrane search only.
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -592,7 +724,7 @@ src/tankwall/
                               #   spherical_shell_mass, exact_spherical_shell_mass
     trade_study.py           # MetallicSizingResult, DomeSizingResult,
                               #   PressureShellResult, evaluate_* functions
-    composite/                # Session 4: composite barrel CLT membrane mechanics
+    composite/                # Session 4-5: composite barrel CLT membrane mechanics + sizing
         lamina.py              # CompositeLamina (orthotropic ply properties)
         material_database.py   # canonical composite lamina (carbon/epoxy UD)
         resultants.py           # axial/hoop membrane resultants Nx, Ny
@@ -600,9 +732,13 @@ src/tankwall/
         laminate.py              # Ply, Laminate, extensional_matrix A, solve_membrane_strain
         ply_stress.py            # transform_strain_to_material, recover_ply_stresses
         failure.py                # Maximum Stress failure criterion
+        mass.py                    # composite_barrel_mass (single-material laminate)
+        barrel_sizing.py            # Session 5: bounded design-space search + selection
 tests/                        # analytical verification tests
 examples/sanity_case.py       # Session 1 mechanics sanity case
 examples/metallic_material_trade.py  # Session 2 Al-vs-Ti barrel-only trade + sensitivity
 examples/full_shell_material_trade.py  # Session 3 Al-vs-Ti complete pressure-shell trade
 examples/composite_barrel_sanity_case.py  # Session 4 composite barrel CLT sanity case
+examples/composite_barrel_sizing.py  # Session 5 composite barrel sizing search + report
+reports/composite_barrel_sizing_report.md  # Session 5 generated sizing report
 ```
