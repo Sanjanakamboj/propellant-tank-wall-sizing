@@ -29,12 +29,27 @@ fixed composition — this claim is not assumed silently; it is verified
 in tests/test_composite_barrel_sizing.py by building two differently-
 ordered laminates with the same composition and confirming they
 produce the same A, membrane strain, and governing failure index.
+
+SESSION 6 EXTENSION: `BarrelSizingResult.is_feasible` retains its exact
+Session 5 meaning (Maximum-Stress-only feasibility, `FI_MS < 1`) for
+backward compatibility — it is never redefined. Session 6 adds three
+new fields (`tsai_hill`, `tsai_wu`, `is_multi_criterion_feasible`)
+alongside it, plus a separate `select_minimum_mass_multi_criterion_feasible`
+selection function — the Session 5 `select_minimum_mass_feasible`
+function and its semantics are unchanged.
 """
 
 from dataclasses import dataclass
 import math
 
-from .failure import FailureResult, max_stress_laminate_failure
+from .failure import (
+    FailureResult,
+    TsaiHillResult,
+    TsaiWuResult,
+    max_stress_laminate_failure,
+    tsai_hill_laminate_failure,
+    tsai_wu_laminate_failure,
+)
 from .lamina import CompositeLamina
 from .laminate import Laminate, Ply, extensional_matrix, solve_membrane_strain
 from .mass import composite_barrel_mass
@@ -169,8 +184,20 @@ class BarrelSizingResult:
         governing: The governing (maximum failure_index) ply's Maximum
             Stress failure assessment. Recorded even for infeasible
             candidates.
-        is_feasible: True if governing.failure_index < 1.0.
+        is_feasible: True if governing.failure_index < 1.0. This is the
+            Session 5 MAXIMUM-STRESS-ONLY feasibility definition,
+            preserved unchanged for backward compatibility.
         barrel_mass: Composite barrel shell mass, kg.
+        tsai_hill: The governing (maximum failure_index) ply's Tsai-Hill
+            assessment (Session 6). Recorded even for infeasible
+            candidates.
+        tsai_wu: The governing (maximum failure_index) ply's Tsai-Wu
+            assessment (Session 6). Recorded even for infeasible
+            candidates.
+        is_multi_criterion_feasible: True only if Maximum Stress AND
+            Tsai-Hill AND Tsai-Wu are all feasible (FI < 1) — the
+            Session 6, stricter feasibility definition. This is a
+            SEPARATE concept from `is_feasible`, not a redefinition of it.
     """
 
     composition: LaminateComposition
@@ -184,6 +211,9 @@ class BarrelSizingResult:
     governing: FailureResult
     is_feasible: bool
     barrel_mass: float
+    tsai_hill: TsaiHillResult
+    tsai_wu: TsaiWuResult
+    is_multi_criterion_feasible: bool
 
 
 def evaluate_barrel_candidate(
@@ -192,13 +222,17 @@ def evaluate_barrel_candidate(
     radius: float,
     length: float,
     pressure: float,
+    F12: "float | None" = None,
 ) -> BarrelSizingResult:
     """Evaluate one composition: build the laminate, solve the membrane
     strain under the pressure-induced resultants (Nx, Ny), recover all
-    ply stresses, evaluate Maximum Stress FI, and compute barrel mass.
+    ply stresses, evaluate Maximum Stress, Tsai-Hill, and Tsai-Wu FI,
+    and compute barrel mass.
 
-    The failure index and governing ply/mode are recorded regardless of
-    whether the candidate turns out feasible.
+    All three failure indices and their governing plies are recorded
+    regardless of whether the candidate turns out feasible under any
+    given criterion. `F12` optionally overrides the Tsai-Wu interaction
+    coefficient default (see failure.py).
     """
     laminate = build_laminate(material, composition)
 
@@ -210,8 +244,15 @@ def evaluate_barrel_candidate(
 
     ply_results = recover_ply_stresses(laminate, eps0)
     governing = max_stress_laminate_failure(laminate, ply_results)
+    tsai_hill = tsai_hill_laminate_failure(laminate, ply_results)
+    tsai_wu = tsai_wu_laminate_failure(laminate, ply_results, F12)
 
     mass = composite_barrel_mass(laminate, radius, length)
+
+    is_feasible = governing.failure_index < 1.0
+    is_multi_criterion_feasible = (
+        is_feasible and tsai_hill.failure_index < 1.0 and tsai_wu.failure_index < 1.0
+    )
 
     return BarrelSizingResult(
         composition=composition,
@@ -223,8 +264,11 @@ def evaluate_barrel_candidate(
         eps0=(float(eps0[0]), float(eps0[1]), float(eps0[2])),
         A22=float(A[1, 1]),
         governing=governing,
-        is_feasible=governing.failure_index < 1.0,
+        is_feasible=is_feasible,
         barrel_mass=mass,
+        tsai_hill=tsai_hill,
+        tsai_wu=tsai_wu,
+        is_multi_criterion_feasible=is_multi_criterion_feasible,
     )
 
 
@@ -251,6 +295,40 @@ def select_minimum_mass_feasible(
             r.barrel_mass,
             r.governing.failure_index,
             -r.A22,
+            r.composition.sort_key,
+        )
+
+    return min(feasible, key=tie_break_key)
+
+
+def select_minimum_mass_multi_criterion_feasible(
+    results: "list[BarrelSizingResult]",
+) -> "BarrelSizingResult | None":
+    """Select the minimum-mass candidate that passes ALL THREE criteria
+    (Maximum Stress AND Tsai-Hill AND Tsai-Wu, i.e.
+    `is_multi_criterion_feasible`) — the Session 6, stricter selection.
+
+    This is a SEPARATE function from `select_minimum_mass_feasible`
+    (Session 5, Maximum-Stress-only) — it does not replace it.
+
+    Deterministic tie-break (applied only when barrel masses tie exactly):
+        1. lowest MAXIMUM of the three failure indices
+           (max(FI_MS, FI_TH, FI_TW)),
+        2. then lowest Tsai-Wu failure index,
+        3. then lexicographic composition ordering (half_n0, half_n45, half_n90).
+
+    Returns None if no candidate passes all three criteria.
+    """
+    feasible = [r for r in results if r.is_multi_criterion_feasible]
+    if not feasible:
+        return None
+
+    def tie_break_key(r: BarrelSizingResult):
+        worst_fi = max(r.governing.failure_index, r.tsai_hill.failure_index, r.tsai_wu.failure_index)
+        return (
+            r.barrel_mass,
+            worst_fi,
+            r.tsai_wu.failure_index,
             r.composition.sort_key,
         )
 

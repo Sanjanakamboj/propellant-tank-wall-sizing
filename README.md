@@ -119,6 +119,34 @@ session's comparison is explicitly barrel-only.
 
 All 209 tests from Sessions 1-4 remain unchanged and passing.
 
+## Session 6 scope
+
+The Session 5 winner (28 plies, 3.500 mm, 26.39 kg, Maximum Stress
+FI ≈ 0.951) is matrix-dominated and close to the failure boundary. This
+session checks whether that sizing conclusion survives when stress-
+**interaction** failure criteria are added, using the Session 4/5
+mechanics **unchanged**:
+
+- Tsai-Hill and Tsai-Wu ply failure criteria, alongside (not replacing)
+  Maximum Stress,
+- the documented, overridable Tsai-Wu F12 interaction-coefficient
+  assumption,
+- re-evaluation of the exact Session 5 winner under all three criteria,
+- the exact Session 5 design search rerun under all three criteria,
+  with a new, stricter "multi-criterion feasible" concept alongside
+  (not replacing) the Session 5 Maximum-Stress-only feasibility,
+- a new deterministic multi-criterion minimum-mass selection,
+- an updated barrel-only comparison against Session 2 Al/Ti results,
+- an updated sizing report that preserves the Session 5 result as a
+  reference.
+
+**Still not in this session**: composite dome sizing, COPV liner
+mechanics, buckling, fatigue, cryogenic knockdowns, progressive
+damage, and no full-tank comparison. The design space, pressure case,
+material properties, and mass model are all unchanged from Session 5.
+
+All 228 tests from Sessions 1-5 remain unchanged and passing.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -565,6 +593,128 @@ strength is reached.
 architecture** — it is the numerically selected composition for this
 illustrative material and idealized membrane search only.
 
+## Composite barrel failure-criterion sensitivity (Session 6)
+
+Implemented in `src/tankwall/composite/failure.py` (extended) and
+`barrel_sizing.py` (extended). Maximum Stress (Session 4) is
+**unchanged**; Tsai-Hill and Tsai-Wu are added alongside it.
+
+### Tsai-Hill convention
+
+```
+X = Xt if sigma1 >= 0 else Xc      Y = Yt if sigma2 >= 0 else Yc
+FI_TH = (sigma1/X)^2 - (sigma1*sigma2)/X^2 + (sigma2/Y)^2 + (tau12/S)^2
+```
+
+The common engineering (Azzi-Tsai-Hill-style) form, with the
+sign-appropriate strength chosen exactly as Maximum Stress does, and
+the cross term denominator using `X^2` only (the standard
+simplification of Hill's anisotropic yield criterion for ply-level
+use). FI < 1 passes. **Tsai-Hill does not identify a distinct physical
+failure mode** (fiber vs. matrix vs. shear) — it is a scalar
+interaction index only.
+
+### Tsai-Wu convention and F12 assumption
+
+```
+F1 = 1/Xt - 1/Xc      F2 = 1/Yt - 1/Yc
+F11 = 1/(Xt*Xc)       F22 = 1/(Yt*Yc)      F66 = 1/S^2
+FI_TW = F1*s1 + F2*s2 + F11*s1^2 + F22*s2^2 + F66*t12^2 + 2*F12*s1*s2
+```
+
+**F12** cannot be derived from Xt/Xc/Yt/Yc/S alone — it requires
+biaxial test data this project does not have. The default
+`F12 = -0.5*sqrt(F11*F22)` is used as a **documented, overridable
+assumption** (`tsai_wu_coefficients(material, F12=...)` and every
+Tsai-Wu function accept an explicit override) — it is **not**
+experimentally validated for the illustrative material used here.
+
+### Session 5 winner re-evaluated under all three criteria
+
+The unchanged Session 5 winner (`[45₆/−45₆/90₂]s`, 28 plies, 3.500 mm,
+26.39 kg):
+
+| Criterion | FI | Result |
+|---|---|---|
+| Maximum Stress | 0.951 | PASS |
+| Tsai-Hill | 1.320 | **FAIL** |
+| Tsai-Wu | 1.124 | **FAIL** |
+
+The Session 5 winner does **not** remain feasible once interaction
+criteria are considered — confirming the concern that a matrix-
+dominated Maximum Stress result close to FI = 1 is sensitive to
+whether stress interaction is modeled.
+
+### Multi-criterion sizing search
+
+The exact Session 5 design search (same 933 candidates, same
+material/geometry/pressure) is rerun, evaluating all three criteria
+per candidate. Two feasibility concepts are kept distinct:
+
+- **Maximum-Stress-only feasible** (Session 5, unchanged): `FI_MS < 1`
+  — 152 candidates.
+- **Multi-criterion feasible** (Session 6, new, stricter): `FI_MS < 1`
+  AND `FI_TH < 1` AND `FI_TW < 1` — **135 candidates** (a subset).
+
+Selection tie-break (applied only on an exact mass tie): (1) minimum
+mass, (2) lowest `max(FI_MS, FI_TH, FI_TW)`, (3) lowest Tsai-Wu FI,
+(4) lexicographic composition ordering.
+
+### Session 5 vs. Session 6 winner comparison
+
+| Winner | plies | thickness (mm) | mass (kg) | FI_MS | FI_TH | FI_TW |
+|---|---|---|---|---|---|---|
+| Session 5 (MS-only) | 28 | 3.500 | 26.39 | 0.951 | 1.320 | 1.124 |
+| Session 6 (multi-criterion) | 32 | 4.000 | 30.16 | 0.851 | 0.864 | 0.766 |
+
+Selected multi-criterion laminate: `[45₆/−45₆/90₄]s` — same balanced
+±45° content (12/12) as the Session 5 winner, but **90° content
+doubled (4 → 8 plies)**. Mass penalty for requiring all three
+criteria: **+3.77 kg** (+4 plies, +0.5 mm) — about a 14% mass increase
+over the Maximum-Stress-only result.
+
+Run `python examples/composite_barrel_failure_sensitivity.py` to
+reproduce this and regenerate `reports/composite_barrel_sizing_report.md`
+(the Session 5 result is preserved inside it as a reference section;
+`examples/composite_barrel_sizing.py` still reproduces Session 5 on its
+own, unchanged, into a separate report file).
+
+### Updated barrel-only comparison vs Session 2 metallic results
+
+| Candidate | thickness (mm) | mass (kg) |
+|---|---|---|
+| Composite (Session 6, multi-criterion) | 4.000 | 30.16 |
+| Al 2219-T87 (Session 2) | 3.571 | 47.80 |
+| Ti-6Al-4V (Session 2) | 1.579 | 32.96 |
+
+The multi-criterion composite barrel is still **17.64 kg lighter than
+Al 2219-T87** and **2.80 kg lighter than Ti-6Al-4V**, on a barrel-only
+basis — though the margin over titanium has narrowed substantially
+(from 6.57 kg under Maximum-Stress-only sizing to 2.80 kg). **Still not
+a full-tank result** — composite dome mass remains unmodeled.
+
+### Engineering interpretation
+
+Yes, the interaction criteria materially change the sizing conclusion:
+the Session 5 winner is infeasible under both Tsai-Hill and Tsai-Wu,
+and a heavier laminate (+14% mass) is required to pass all three. This
+is consistent with the Session 5 result being matrix-dominated (governed
+by transverse tension) and close to FI = 1 — a state where the combined
+(sigma1, sigma2, tau12) stress vector, while individually within each
+allowable under Maximum Stress, still produces meaningful sigma1-sigma2
+interaction terms that Tsai-Hill and Tsai-Wu penalize but Maximum
+Stress cannot see (Maximum Stress has no cross terms). The winning
+composition's orientation distribution shifts toward more 90° (hoop-
+aligned) content while keeping the ±45° balance fixed, which reduces
+the peak transverse stress state that drives the interaction terms.
+
+**Tsai-Wu is not being claimed as "more accurate."** It is a different
+phenomenological interaction criterion, and its result here still
+depends on the assumed (unvalidated) F12 coefficient — a different F12
+choice could shift the Tsai-Wu FI and, in principle, the selected
+composition. This sensitivity is a property of the model, not a
+resolved question in this session.
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -724,21 +874,23 @@ src/tankwall/
                               #   spherical_shell_mass, exact_spherical_shell_mass
     trade_study.py           # MetallicSizingResult, DomeSizingResult,
                               #   PressureShellResult, evaluate_* functions
-    composite/                # Session 4-5: composite barrel CLT membrane mechanics + sizing
+    composite/                # Session 4-6: composite barrel CLT membrane mechanics + sizing
         lamina.py              # CompositeLamina (orthotropic ply properties)
         material_database.py   # canonical composite lamina (carbon/epoxy UD)
         resultants.py           # axial/hoop membrane resultants Nx, Ny
         stiffness.py            # reduced_stiffness_matrix Q, transformed_stiffness_matrix Qbar
         laminate.py              # Ply, Laminate, extensional_matrix A, solve_membrane_strain
         ply_stress.py            # transform_strain_to_material, recover_ply_stresses
-        failure.py                # Maximum Stress failure criterion
+        failure.py                # Maximum Stress, Tsai-Hill, Tsai-Wu criteria
         mass.py                    # composite_barrel_mass (single-material laminate)
-        barrel_sizing.py            # Session 5: bounded design-space search + selection
+        barrel_sizing.py            # Session 5-6: bounded design-space search + selection
 tests/                        # analytical verification tests
 examples/sanity_case.py       # Session 1 mechanics sanity case
 examples/metallic_material_trade.py  # Session 2 Al-vs-Ti barrel-only trade + sensitivity
 examples/full_shell_material_trade.py  # Session 3 Al-vs-Ti complete pressure-shell trade
 examples/composite_barrel_sanity_case.py  # Session 4 composite barrel CLT sanity case
-examples/composite_barrel_sizing.py  # Session 5 composite barrel sizing search + report
-reports/composite_barrel_sizing_report.md  # Session 5 generated sizing report
+examples/composite_barrel_sizing.py  # Session 5 composite barrel sizing search (historical)
+examples/composite_barrel_failure_sensitivity.py  # Session 6 multi-criterion search + comparison
+reports/composite_barrel_sizing_report.md  # Session 6 combined report (Session 5 preserved inside)
+reports/composite_barrel_sizing_report_session5.md  # Session 5-only report (historical)
 ```

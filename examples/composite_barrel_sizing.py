@@ -10,8 +10,14 @@ barrel-only results (Al 2219-T87, Ti-6Al-4V).
 This is a BARREL-ONLY comparison: composite dome mass is not modeled
 yet, so no full-tank mass conclusion is drawn here.
 
-Writes a Markdown sizing report to `reports/composite_barrel_sizing_report.md`
-(relative to the repository root).
+Writes a Markdown sizing report to
+`reports/composite_barrel_sizing_report_session5.md` (relative to the
+repository root) — a distinct file from the Session 6 combined report
+(`reports/composite_barrel_sizing_report.md`), so re-running this
+script never clobbers the newer multi-criterion report. Session 6
+(`examples/composite_barrel_failure_sensitivity.py`) also reproduces
+this exact Session 5 result and preserves it as a reference section in
+the combined report.
 
 Run with:
     python examples/composite_barrel_sizing.py
@@ -31,7 +37,7 @@ from tankwall.pressures import PressureRequirement
 from tankwall.trade_study import evaluate_metallic_candidate
 
 REPORT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reports")
-REPORT_PATH = os.path.join(REPORT_DIR, "composite_barrel_sizing_report.md")
+REPORT_PATH = os.path.join(REPORT_DIR, "composite_barrel_sizing_report_session5.md")
 
 GEOMETRY = CylindricalTankGeometry(internal_radius=0.5, barrel_length=1.5)
 PRESSURE_REQ = PressureRequirement(meop=2.0e6, proof_factor=1.25, burst_factor=1.5)

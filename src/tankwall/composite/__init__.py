@@ -39,7 +39,21 @@ from .resultants import axial_membrane_resultant, hoop_membrane_resultant
 from .stiffness import reduced_stiffness_matrix, transformed_stiffness_matrix
 from .laminate import Ply, Laminate, extensional_matrix, solve_membrane_strain
 from .ply_stress import PlyStressResult, transform_strain_to_material, recover_ply_stresses
-from .failure import FailureResult, max_stress_failure_index, max_stress_laminate_failure
+from .failure import (
+    FailureResult,
+    max_stress_failure_index,
+    max_stress_laminate_failure,
+    TsaiHillResult,
+    tsai_hill_failure_index,
+    tsai_hill_laminate_failure,
+    TsaiWuCoefficients,
+    tsai_wu_coefficients,
+    TsaiWuResult,
+    tsai_wu_failure_index,
+    tsai_wu_laminate_failure,
+    MultiCriterionFailureResult,
+    evaluate_all_criteria_laminate,
+)
 from .mass import composite_barrel_mass
 from .barrel_sizing import (
     ALLOWED_ANGLES_DEG,
@@ -51,6 +65,7 @@ from .barrel_sizing import (
     generate_barrel_candidates,
     evaluate_barrel_candidate,
     select_minimum_mass_feasible,
+    select_minimum_mass_multi_criterion_feasible,
 )
 
 __all__ = [
@@ -70,6 +85,16 @@ __all__ = [
     "FailureResult",
     "max_stress_failure_index",
     "max_stress_laminate_failure",
+    "TsaiHillResult",
+    "tsai_hill_failure_index",
+    "tsai_hill_laminate_failure",
+    "TsaiWuCoefficients",
+    "tsai_wu_coefficients",
+    "TsaiWuResult",
+    "tsai_wu_failure_index",
+    "tsai_wu_laminate_failure",
+    "MultiCriterionFailureResult",
+    "evaluate_all_criteria_laminate",
     "composite_barrel_mass",
     "ALLOWED_ANGLES_DEG",
     "MIN_TOTAL_PLIES",
@@ -80,4 +105,5 @@ __all__ = [
     "generate_barrel_candidates",
     "evaluate_barrel_candidate",
     "select_minimum_mass_feasible",
+    "select_minimum_mass_multi_criterion_feasible",
 ]
