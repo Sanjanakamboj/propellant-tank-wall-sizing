@@ -147,6 +147,34 @@ material properties, and mass model are all unchanged from Session 5.
 
 All 228 tests from Sessions 1-5 remain unchanged and passing.
 
+## Session 7 scope
+
+This session builds a preliminary, physically defensible **composite
+hemispherical dome membrane model**, reusing the Session 4-6 CLT
+mechanics entirely unchanged. It is mechanics and verification only —
+no dome sizing or optimization, and no full-tank comparison. It adds:
+
+- a local dome tangent-plane coordinate convention (meridional /
+  circumferential) mapped onto the existing laminate x-y axes,
+- spherical membrane resultants (`Nm = Nc = p*r/2`), kept in a
+  dedicated module separate from the barrel resultants,
+- a `DomeAnalysisResult` structure bundling stacking sequence, ply
+  count, thickness, resultants, strains, and all three (Maximum
+  Stress, Tsai-Hill, Tsai-Wu) governing failure results,
+- verification tests (equal resultants, scaling, barrel-vs-dome
+  relationship, 0°/90° swap symmetry, balanced ±45° cancellation,
+  multi-criterion consistency, resultant back-substitution),
+- a representative sanity case over three fixed, non-optimized
+  laminates (`[0/90]s`, `[45/-45]s`, `[0/45/-45/90]s`).
+
+**Still not in this session**: composite dome sizing/optimization,
+liner/COPV mechanics, filament-winding geometry, buckling, fatigue,
+cryogenic knockdowns, progressive damage, and no full-tank
+Al-vs-Ti-vs-composite comparison. The verified Session 4-6 barrel
+equations and search space are entirely unchanged.
+
+All 259 tests from Sessions 1-6 remain unchanged and passing.
+
 ## Material-trade methodology (Session 2)
 
 **Sizing convention: ultimate-at-burst.** Every candidate material in
@@ -715,6 +743,110 @@ choice could shift the Tsai-Wu FI and, in principle, the selected
 composition. This sensitivity is a property of the model, not a
 resolved question in this session.
 
+## Composite dome membrane mechanics (Session 7)
+
+Implemented in `src/tankwall/composite/dome_resultants.py` (new) and
+`dome_analysis.py` (new). All CLT mechanics (`Q`, `Qbar`, laminate `A`,
+`solve_membrane_strain`, ply stress recovery, and all three failure
+criteria) are **reused verbatim from Sessions 4-6** — no dome-specific
+copies of any of that code exist.
+
+### Dome local coordinate convention
+
+The dome surface is curved, but this preliminary model treats each
+local surface patch through membrane resultants evaluated in its own
+flat tangent plane — it does **not** solve the full spatially varying
+filament-orientation problem over the dome surface. At any point:
+
+```
+local "1" = meridional direction     (pole-to-equator, along a great circle)
+local "2" = circumferential direction (around a parallel of latitude)
+```
+
+These map onto the **same** laminate x-y axes already used for the
+barrel: `laminate x <-> meridional (Nm plays the role of Nx)`,
+`laminate y <-> circumferential (Nc plays the role of Ny)`. Ply angle
+keeps the same sign convention (measured from local x toward local y).
+
+### Spherical membrane resultants
+
+```
+Nm = Nc = p * r / 2       Nxy(dome) = 0
+```
+
+For r = 0.5 m, burst pressure = 3.0 MPa: **Nm = Nc = 750,000 N/m**.
+Relationship to the barrel resultants (same p, r):
+
+```
+N_dome = Nx,barrel = Ny,barrel / 2
+```
+
+verified numerically in `tests/test_composite_dome_resultants.py`.
+
+### Local CLT treatment
+
+For a fixed dome laminate, `N = [Nm, Nc, 0]^T` is solved against the
+laminate's own `A` matrix exactly as for the barrel:
+`eps0 = solve_membrane_strain(A, [Nm, Nc, 0])`, then ply stresses and
+all three failure criteria are recovered with the unchanged Session
+4-6 functions. `DomeAnalysisResult` bundles stacking sequence, ply
+count, thickness, `Nm`/`Nc`, `eps0`, and the governing Maximum Stress /
+Tsai-Hill / Tsai-Wu results. No sizing or optimization is performed.
+
+### Representative fixed-layup sanity cases
+
+Three simple, non-optimized, symmetric/balanced stacks, all under
+Nm = Nc = 750,000 N/m:
+
+| Layup | plies | t (mm) | eps_m | eps_c | FI_MS | FI_TH | FI_TW | Governing |
+|---|---|---|---|---|---|---|---|---|
+| `[0/90]s` | 4 | 0.500 | 0.01911 | 0.01911 | 5.000 | 28.06 | 8.619 | ply 0 (0°, transverse-tension) |
+| `[45/-45]s` | 4 | 0.500 | 0.01911 | 0.01911 | 5.000 | 28.06 | 8.619 | ply 0 (45°, transverse-tension) |
+| `[0/45/-45/90]s` | 8 | 1.000 | 0.00955 | 0.00955 | 2.500 | 7.014 | 2.978 | ply 0 (0°, transverse-tension) |
+
+Run `python examples/composite_dome_sanity_case.py` to reproduce. None
+of these are sized to pass — they are far too thin at this pressure,
+exactly like the Session 4 barrel sanity case. A notable result: the
+`[0/90]s` and `[45/-45]s` stacks produce **numerically identical**
+strains and failure indices. This is a genuine consequence of
+equal-biaxial loading: when `eps_m == eps_c` and shear is zero, the
+strain-transformation equations reduce to the SAME material-axis strain
+`(eps, eps, 0)` regardless of ply angle — so every ply in such a
+laminate sees an identical material stress state, independent of its
+orientation. This is a special property of the dome's equal-biaxial
+load state and does not hold for the barrel's hoop-dominated loading
+(confirmed by `test_anisotropic_dome_laminate_does_not_force_exact_equal_strain`,
+which shows an asymmetric 0/90 mix breaks the equality).
+
+### Barrel-vs-dome load-state interpretation
+
+```
+Cylinder:  Ny = p*r,       Nx = p*r/2     (hoop dominates, 2:1)
+Sphere:    N1 = N2 = p*r/2                 (equal biaxial)
+```
+
+The barrel's hoop direction carries twice its axial resultant, which is
+why the Session 5-6 barrel search favored heavy hoop-aligned (90°)
+content. The dome has **no such directional preference** — both
+in-plane directions carry the identical resultant, so there is no
+inherent membrane-load reason to favor 0°, 90°, or ±45° content the way
+the barrel does. **This does not mean any particular dome layup is
+optimal** — orientation choice for the dome will instead be driven by
+other considerations (e.g. shear capability, manufacturability,
+matrix-dominated transverse strength margin) not modeled to a
+sizing-relevant degree in this session.
+
+### Modeling limitations
+
+This is a **local, single-patch membrane model**. It does **not**
+model: geodesic filament paths, changing fiber angle over the dome
+surface, thickness build-up near polar openings, bosses/polar
+openings, winding-process constraints, liner/load-sharing effects,
+local bending, or dome-to-cylinder junction effects. These matter for
+a real composite pressure vessel dome; this model is a preliminary
+structural comparison layer only, not a certification-grade or even a
+sizing-grade dome model.
+
 ## Engineering conventions
 
 - **Units:** SI throughout — pressure in pascals (Pa), length in
@@ -874,16 +1006,18 @@ src/tankwall/
                               #   spherical_shell_mass, exact_spherical_shell_mass
     trade_study.py           # MetallicSizingResult, DomeSizingResult,
                               #   PressureShellResult, evaluate_* functions
-    composite/                # Session 4-6: composite barrel CLT membrane mechanics + sizing
+    composite/                # Session 4-7: composite barrel + dome CLT membrane mechanics
         lamina.py              # CompositeLamina (orthotropic ply properties)
         material_database.py   # canonical composite lamina (carbon/epoxy UD)
-        resultants.py           # axial/hoop membrane resultants Nx, Ny
-        stiffness.py            # reduced_stiffness_matrix Q, transformed_stiffness_matrix Qbar
-        laminate.py              # Ply, Laminate, extensional_matrix A, solve_membrane_strain
-        ply_stress.py            # transform_strain_to_material, recover_ply_stresses
-        failure.py                # Maximum Stress, Tsai-Hill, Tsai-Wu criteria
-        mass.py                    # composite_barrel_mass (single-material laminate)
-        barrel_sizing.py            # Session 5-6: bounded design-space search + selection
+        resultants.py           # axial/hoop barrel membrane resultants Nx, Ny
+        dome_resultants.py       # spherical dome membrane resultants Nm, Nc
+        stiffness.py             # reduced_stiffness_matrix Q, transformed_stiffness_matrix Qbar
+        laminate.py               # Ply, Laminate, extensional_matrix A, solve_membrane_strain
+        ply_stress.py             # transform_strain_to_material, recover_ply_stresses
+        failure.py                 # Maximum Stress, Tsai-Hill, Tsai-Wu criteria
+        mass.py                     # composite_barrel_mass (single-material laminate)
+        barrel_sizing.py             # Session 5-6: bounded design-space search + selection
+        dome_analysis.py              # Session 7: local dome laminate membrane analysis
 tests/                        # analytical verification tests
 examples/sanity_case.py       # Session 1 mechanics sanity case
 examples/metallic_material_trade.py  # Session 2 Al-vs-Ti barrel-only trade + sensitivity
@@ -891,6 +1025,7 @@ examples/full_shell_material_trade.py  # Session 3 Al-vs-Ti complete pressure-sh
 examples/composite_barrel_sanity_case.py  # Session 4 composite barrel CLT sanity case
 examples/composite_barrel_sizing.py  # Session 5 composite barrel sizing search (historical)
 examples/composite_barrel_failure_sensitivity.py  # Session 6 multi-criterion search + comparison
+examples/composite_dome_sanity_case.py  # Session 7 composite dome membrane sanity case
 reports/composite_barrel_sizing_report.md  # Session 6 combined report (Session 5 preserved inside)
 reports/composite_barrel_sizing_report_session5.md  # Session 5-only report (historical)
 ```

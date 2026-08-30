@@ -1,4 +1,5 @@
-"""Composite cylindrical barrel membrane mechanics — Session 4 & 5.
+"""Composite cylindrical barrel and hemispherical dome membrane mechanics
+— Session 4-7.
 
 This subpackage is a self-contained Classical Lamination Theory (CLT)
 membrane implementation for a composite cylindrical tank barrel under
@@ -27,10 +28,15 @@ Physical chain implemented here (Session 4):
         -> first-ply failure index (Maximum Stress)        [failure.py]
 
 Session 5 adds a bounded laminate sizing search on top of that
-mechanics chain — see `barrel_sizing.py`.
+mechanics chain — see `barrel_sizing.py`. Session 6 adds Tsai-Hill and
+Tsai-Wu interaction criteria alongside Maximum Stress — see
+`failure.py`. Session 7 adds a LOCAL membrane analysis of a composite
+hemispherical dome patch, reusing all of the above CLT mechanics
+unchanged — see `dome_resultants.py` and `dome_analysis.py`.
 
 See the module docstrings for coordinate/angle conventions (also
-documented in README.md "Composite coordinate convention").
+documented in README.md "Composite coordinate convention" and "Dome
+local coordinate convention").
 """
 
 from .lamina import CompositeLamina
@@ -55,6 +61,8 @@ from .failure import (
     evaluate_all_criteria_laminate,
 )
 from .mass import composite_barrel_mass
+from .dome_resultants import circumferential_membrane_resultant, meridional_membrane_resultant
+from .dome_analysis import DomeAnalysisResult, analyze_dome_laminate
 from .barrel_sizing import (
     ALLOWED_ANGLES_DEG,
     MIN_TOTAL_PLIES,
@@ -96,6 +104,10 @@ __all__ = [
     "MultiCriterionFailureResult",
     "evaluate_all_criteria_laminate",
     "composite_barrel_mass",
+    "meridional_membrane_resultant",
+    "circumferential_membrane_resultant",
+    "DomeAnalysisResult",
+    "analyze_dome_laminate",
     "ALLOWED_ANGLES_DEG",
     "MIN_TOTAL_PLIES",
     "MAX_TOTAL_PLIES",
